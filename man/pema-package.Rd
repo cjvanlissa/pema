@@ -31,6 +31,7 @@ Useful links:
 
 Authors:
 \itemize{
+  \item Caspar J van Lissa \email{c.j.vanlissa@tilburguniversity.edu} (\href{https://orcid.org/0000-0002-0808-5024}{ORCID})
   \item Sara J van Erp
 }
 

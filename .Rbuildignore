@@ -17,3 +17,5 @@ paper/
 ^fitlasso\.RData$
 ^brma_results\.RData$
 ^fit_hs\.RData$
+^publish_package\.R$
+^compile\.log$
