@@ -6,19 +6,13 @@
 \alias{cv.lrma.default}
 \title{Cross-Validation for LASSO-Regularized Meta-Regression}
 \usage{
-cv.lrma(
-  x,
-  lambda_sequence = NULL,
-  folds = 5,
-  metric = c("weighted_mse", "mse"),
-  standardize = TRUE,
-  ...
-)
+cv.lrma(x, ...)
 
 \method{cv.lrma}{formula}(
-  formula,
+  x,
   data,
   vi = "vi",
+  study = NULL,
   lambda_sequence = NULL,
   folds = 5,
   metric = c("weighted_mse", "mse"),
@@ -35,12 +29,26 @@ cv.lrma(
   lambda_sequence = NULL,
   folds = 5,
   metric = c("weighted_mse", "mse"),
+  study = NULL,
   ...
 )
 }
 \arguments{
 \item{x}{An k x m numeric matrix, where k is the number of effect sizes and m
 is the number of moderators.}
+
+\item{...}{Additional arguments passed on to other functions.}
+
+\item{data}{A data frame containing the variables specified in \code{formula}.}
+
+\item{vi}{Either a numeric vector of known sampling variances, or, for
+the formula method, a character string identifying the
+sampling-variance variable in \code{data}. Sampling variances
+must be strictly positive.}
+
+\item{study}{Optional study identifiers, or a character string naming the
+study column in \code{data} for the formula method. When supplied, observations
+from the same study are assigned to the same fold.}
 
 \item{lambda_sequence}{Numeric vector of nonnegative regularization
 parameters. Larger values imply stronger shrinkage of moderator coefficients
@@ -57,20 +65,6 @@ loss function. Either \code{"weighted_mse"} (default) or \code{"mse"}.}
 \item{standardize}{Logical. If \code{TRUE} (default), moderator
 variables are standardized before fitting. The intercept
 is never standardized or penalized.}
-
-\item{...}{Additional arguments passed on to other functions.}
-
-\item{formula}{A two-sided formula specifying the effect-size
-outcome and moderator variables, for example
-\code{yi ~ age + dose + duration}. An intercept is included by default and can be
-omitted using \code{0} or \code{-1} in the formula, e.g.: \code{yi ~ 0 + age + dose}.}
-
-\item{data}{A data frame containing the variables specified in \code{formula}.}
-
-\item{vi}{Either a numeric vector of known sampling variances, or, for
-the formula method, a character string identifying the
-sampling-variance variable in \code{data}. Sampling variances
-must be strictly positive.}
 
 \item{y}{A numeric vector of k effect sizes.}
 

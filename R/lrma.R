@@ -274,6 +274,9 @@ print.lrma <- function(x, ...) {
 #' @param folds Either an atomic integer indicating the number of
 #' cross-validation folds to use, or an integer vector of fold IDs for each
 #' observation. Default is `5`, for 5-fold cross-validation.
+#' @param study Optional study identifiers, or a character string naming the
+#' study column in `data` for the formula method. When supplied, observations
+#' from the same study are assigned to the same fold.
 #' @param metric Character string specifying the cross-validation
 #' loss function. Either `"weighted_mse"` (default) or `"mse"`.
 #' @details
@@ -370,11 +373,18 @@ cv.lrma <- function(x, ...) {
 #' @rdname cv.lrma
 #' @export
 cv.lrma.formula <- function(x, data, vi = "vi",
+                            study = NULL,
                             lambda_sequence = NULL, folds = 5,
                             metric = c("weighted_mse", "mse"),
                             standardize = TRUE, ...) {
   cl <- match.call()
   formula <- x
+  if (is.character(study) && length(study) == 1L) {
+    if (!study %in% names(data)) stop("Study column not found.")
+    study_column <- study
+    study <- data[[study_column]]
+    data[[study_column]] <- NULL
+  }
   if (is.character(vi) && length(vi) == 1L) {
     if (!vi %in% names(data)) stop("Sampling variance column not found.")
     v <- data[[vi]]
@@ -388,7 +398,13 @@ cv.lrma.formula <- function(x, data, vi = "vi",
   intercept <- attr(tt, "intercept") == 1L
   mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
   if (length(v) != length(y)) stop("Invalid sampling variance length.")
+  if (!is.null(study) && length(study) != length(y))
+    stop("Invalid study ID length.")
   keep <- stats::complete.cases(y, v, mm)
+  if (!is.null(study)) {
+    if (anyNA(study)) stop("Study IDs cannot contain missing values.")
+    study <- study[keep]
+  }
   if (!all(keep)) warning(sum(!keep), " observation(s) removed due to missing values.")
   if (length(folds) > 1L) {
     if (length(folds) != length(y)) stop("Invalid fold IDs.")
@@ -397,7 +413,7 @@ cv.lrma.formula <- function(x, data, vi = "vi",
   out <- cv.lrma.default(mm[keep, , drop = FALSE], y[keep], v[keep],
                          standardize = standardize, intercept = intercept,
                          lambda_sequence = lambda_sequence, folds = folds,
-                         metric = metric, ...)
+                         metric = metric, study = study, ...)
   for (nm in c("fit", "fit_1se")) {
     out[[nm]]$formula <- formula
     out[[nm]]$terms <- stats::delete.response(tt)
@@ -415,7 +431,8 @@ cv.lrma.formula <- function(x, data, vi = "vi",
 #' @export
 cv.lrma.default <- function(x, y, vi, standardize = TRUE, intercept = TRUE,
                             lambda_sequence = NULL, folds = 5,
-                            metric = c("weighted_mse", "mse"), ...) {
+                            metric = c("weighted_mse", "mse"),
+                            study = NULL, ...) {
   call <- match.call()
   metric <- match.arg(metric)
   dots <- list(...)
@@ -430,13 +447,16 @@ cv.lrma.default <- function(x, y, vi, standardize = TRUE, intercept = TRUE,
   vi_vec <- as.numeric(vi)
   y <- as.numeric(y)
   n <- length(y)
+  if (!is.null(study) && (length(study) != n || anyNA(study)))
+    stop("Study IDs must be non-missing and have one value per observation.")
   if (!is.numeric(mm) || nrow(mm) != n || length(vi_vec) != n ||
       !ncol(mm) || any(!is.finite(c(mm, y, vi_vec))) || any(vi_vec <= 0))
     stop("Invalid data or sampling variances.")
   if (n < 3L) stop("Not enough observations.")
   if (length(folds) == 1L) {
+    n_units <- if (is.null(study)) n else length(unique(study))
     if (!is.numeric(folds) || !is.finite(folds) || folds != as.integer(folds) ||
-        folds < 2L || folds > n) stop('Invalid number of folds.')
+        folds < 2L || folds > n_units) stop('Invalid number of folds.')
     if (!is.null(seed)) {
       has_seed <- exists('.Random.seed', envir = .GlobalEnv, inherits = FALSE)
       if (has_seed) old_seed <- get('.Random.seed', envir = .GlobalEnv)
@@ -445,12 +465,21 @@ cv.lrma.default <- function(x, y, vi, standardize = TRUE, intercept = TRUE,
                 rm('.Random.seed', envir = .GlobalEnv), add = TRUE)
       set.seed(seed)
     }
-    fold_id <- sample(rep(seq_len(folds), length.out = n))
+    if (is.null(study)) {
+      fold_id <- sample(rep(seq_len(folds), length.out = n))
+    } else {
+      group_fold <- sample(rep(seq_len(folds), length.out = n_units))
+      fold_id <- group_fold[match(study, unique(study))]
+    }
   } else {
     if (length(folds) != n || anyNA(folds)) stop('Invalid fold IDs.')
     fold_id <- match(folds, unique(folds))
     folds <- length(unique(fold_id))
     if (folds < 2L) stop('Need at least two folds.')
+    if (!is.null(study) && any(vapply(split(fold_id, study),
+                                       function(z) length(unique(z)) != 1L,
+                                       logical(1))))
+      stop('All observations from a study must have the same fold ID.')
   }
   if (any(tabulate(fold_id, folds) > n - 2L))
     stop('Every training fold must contain at least two observations.')

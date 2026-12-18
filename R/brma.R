@@ -244,18 +244,12 @@ brma.formula <-
 
     cl[names(cl) %in% c("formula", "data")] <- NULL
     cl[[1L]] <- str2lang("pema::brma")
-    cl[["x"]] <- X
-    cl[["y"]] <- Y
-    cl[["vi"]] <- vi
-    cl[["prior"]] <- prior
-    cl[["mute_stan"]] <- mute_stan
-    cl[["standardize"]] <- standardize
-    cl[["intercept"]] <- intercept
-    cl[["formula"]] <- formula
-    cl[["xlevels"]] <- stats::.getXlevels(mt, mf)
-    cl[["contrasts"]] <- contrasts
-    if(!is.null(vi_column)) cl[["vi_column"]] <- vi_column
-    if(!is.null(study_column)) cl[["study_column"]] <- study_column
+    cl[c("x", "y", "vi", "prior", "mute_stan", "standardize",
+         "intercept", "formula", "terms", "xlevels", "contrasts")] <-
+      list(X, Y, vi, prior, mute_stan, standardize, intercept, formula,
+           stats::delete.response(mt), stats::.getXlevels(mt, mf), contrasts)
+    if(!is.null(vi_column)) cl["vi_column"] <- list(vi_column)
+    if(!is.null(study_column)) cl["study_column"] <- list(study_column)
     eval.parent(cl)
 }
 
@@ -285,7 +279,7 @@ brma.default <-
     if(anyNA(X) | anyNA(Y)) stop("The function brma() requires complete data.")
 
     dots <- list(...)
-    outputdots <- match(c("formula", "vi_column", "study_column", "xlevels", "contrasts"), names(dots), nomatch = 0L)
+    outputdots <- match(c("formula", "terms", "vi_column", "study_column", "xlevels", "contrasts"), names(dots), nomatch = 0L)
     if(any(outputdots > 0)){
       foroutput <- dots[outputdots]
       dots <- dots[-outputdots]

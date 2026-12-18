@@ -6,9 +6,9 @@
 \alias{lrma.default}
 \title{LASSO-Regularized Meta-Regression}
 \usage{
-lrma(x, vi = "vi", standardize = TRUE, lambda, ...)
+lrma(x, ...)
 
-\method{lrma}{formula}(formula, data, vi = "vi", standardize = TRUE, lambda, ...)
+\method{lrma}{formula}(x, data, vi = "vi", standardize = TRUE, lambda, ...)
 
 \method{lrma}{default}(
   x,
@@ -27,6 +27,10 @@ lrma(x, vi = "vi", standardize = TRUE, lambda, ...)
 \item{x}{An k x m numeric matrix, where k is the number of effect sizes and m
 is the number of moderators.}
 
+\item{...}{Additional arguments passed on to other functions.}
+
+\item{data}{A data frame containing the variables specified in \code{formula}.}
+
 \item{vi}{Either a numeric vector of known sampling variances, or, for
 the formula method, a character string identifying the
 sampling-variance variable in \code{data}. Sampling variances
@@ -40,15 +44,6 @@ is never standardized or penalized.}
 strength of LASSO regularization. A value of zero corresponds
 to an unpenalized model. Use \code{\link[=cv.lrma]{cv.lrma()}} to select \code{lambda}
 by cross-validation.}
-
-\item{...}{Additional arguments passed on to other functions.}
-
-\item{formula}{A two-sided formula specifying the effect-size
-outcome and moderator variables, for example
-\code{yi ~ age + dose + duration}. An intercept is included by default and can be
-omitted using \code{0} or \code{-1} in the formula, e.g.: \code{yi ~ 0 + age + dose}.}
-
-\item{data}{A data frame containing the variables specified in \code{formula}.}
 
 \item{y}{A numeric vector of k effect sizes.}
 
@@ -76,6 +71,11 @@ estimating the coefficients per outer loop iteration. Default \code{10000}.}
 optimization of \eqn{\tau^2}. If \code{NULL}, an upper bound
 is determined from the data.}
 }}
+
+\item{formula}{A two-sided formula specifying the effect-size
+outcome and moderator variables, for example
+\code{yi ~ age + dose + duration}. An intercept is included by default and can be
+omitted using \code{0} or \code{-1} in the formula, e.g.: \code{yi ~ 0 + age + dose}.}
 }
 \value{
 An object of class \code{"lrma"}, containing:

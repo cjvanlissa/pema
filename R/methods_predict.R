@@ -8,7 +8,8 @@ predict.brma <- function(object, newdata, type = c("mean", "median", "samples"),
       X <- newdata[, colnames(object$X), drop = FALSE]
     } else {
       X <- try({
-        tt <- stats::delete.response(stats::terms(object$formula))
+        tt <- if (!is.null(object$terms)) object$terms else
+          stats::delete.response(stats::terms(object$formula))
         mf <- stats::model.frame(tt, data = newdata, xlev = object$xlevels,
                                  na.action = stats::na.pass)
         mm <- stats::model.matrix(tt, data = mf,
