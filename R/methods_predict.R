@@ -8,8 +8,13 @@ predict.brma <- function(object, newdata, type = c("mean", "median", "samples"),
       X <- newdata[, colnames(object$X), drop = FALSE]
     } else {
       X <- try({
-        mf <- model.matrix(object$formula, data = newdata)
-        X <- mf[, colnames(object$X), drop = FALSE]
+        tt <- stats::delete.response(stats::terms(object$formula))
+        mf <- stats::model.frame(tt, data = newdata, xlev = object$xlevels,
+                                 na.action = stats::na.pass)
+        mm <- stats::model.matrix(tt, data = mf,
+                                  contrasts.arg = object$contrasts)
+        if("(Intercept)" %in% colnames(mm)) mm <- mm[, colnames(mm) != "(Intercept)", drop = FALSE]
+        X <- mm[, colnames(object$X), drop = FALSE]
         })
       if(inherits(X, "try-error")) stop("Could not construct a valid model.frame from argument 'newdata'.")
     }

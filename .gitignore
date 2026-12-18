@@ -18,6 +18,8 @@ inst/doc
 *.ttt
 paper/nul
 *.cpp
+!src/lrma_path.cpp
+!src/lambda_range.cpp
 *.dll
 *.o
 *.h
