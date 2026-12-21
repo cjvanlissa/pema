@@ -32,7 +32,10 @@
 #' only to restore parameter estimates to the original scale of the predictors.
 #' This is useful, e.g., to standardize continuous and dichotomous variables
 #' separately. Defaults to \code{TRUE}, which is recommended so that shrinking
-#' affects all parameters similarly.
+#' affects all parameters similarly. Constant moderator columns are assigned a
+#' scale of one when standardization is enabled. With an intercept, constant
+#' columns center to zero; without an intercept, they remain on their original
+#' scale. This prevents undefined values in a fit or resampling fold.
 #' @param prior Numeric vector, specifying the prior to use. Note that the
 #' different \code{method}s require this vector to contain specific named
 #' elements.
@@ -202,43 +205,51 @@ brma.formula <-
     mf <- match.call(expand.dots = FALSE)
     mf <- mf[c(1L, match(c("formula", "subset", "na.action"), names(mf), nomatch = 0L))]
     mf[["data"]] <- data
-    mf$drop.unused.levels <- TRUE
+    # Keep factor levels across resampling folds. Absent levels then remain
+    # represented by all-zero design columns instead of changing the matrix.
+    mf$drop.unused.levels <- FALSE
     mf[[1L]] <- str2lang("stats::model.frame")
     mf <- eval(mf, parent.frame())
     Y <- mf[[1]]
     #X <- mf[, -1, drop = FALSE]
     mt <- attr(mf, "terms")
     X <- model.matrix(mt, mf)
-    if(all(X[,1] == 1)){
-      intercept <- TRUE
-      X <- X[, -1, drop = FALSE]
-    } else {
-      intercept <- FALSE
+    contrasts <- attr(X, "contrasts")
+    intercept <- attr(mt, "intercept") == 1L
+    if(intercept && "(Intercept)" %in% colnames(X)) {
+      X <- X[, colnames(X) != "(Intercept)", drop = FALSE]
     }
     if(!inherits(standardize, c("logical", "list"))) stop("Argument 'standardize' must be either logical (TRUE/FALSE) or a list with two elements: list(center = c(mean(X1), mean(X2), mean(X...)), scale = c(sd(X1), sd(X2), sd(X...))).")
     if(is.logical(standardize)){
+      if(length(standardize) != 1L || is.na(standardize)) stop("Argument 'standardize' must be a single TRUE or FALSE value, or a list.")
       if(standardize){
-        X <- scale(X)
-        standardize <- list(center = attr(X, "scaled:center"), scale = attr(X, "scaled:scale"))
+        centers <- if(intercept) colMeans(X) else rep(0, ncol(X))
+        scales <- apply(X, 2, stats::sd)
+        constant <- !is.finite(scales) | scales == 0
+        scales[constant] <- 1
+        X <- sweep(sweep(X, 2, centers, "-"), 2, scales, "/")
+        standardize <- list(center = centers, scale = scales)
       } else {
         standardize <- list(rep(0, ncol(X)), rep(1, ncol(X)))
       }
     } else {
+      if(is.null(names(standardize)) || !all(c("center", "scale") %in% names(standardize))) stop("A list supplied to 'standardize' must have named 'center' and 'scale' elements.")
       standardize <- standardize[c("center", "scale")]
+      if(length(standardize$center) != ncol(X) || length(standardize$scale) != ncol(X) ||
+         any(!is.finite(standardize$center)) || any(!is.finite(standardize$scale)) || any(standardize$scale < 0)) {
+        stop("The 'center' and 'scale' elements must be finite and match the number of moderator columns; scales must be nonnegative.")
+      }
+      standardize$scale[standardize$scale == 0] <- 1
     }
 
     cl[names(cl) %in% c("formula", "data")] <- NULL
     cl[[1L]] <- str2lang("pema::brma")
-    cl[["x"]] <- X
-    cl[["y"]] <- Y
-    cl[["vi"]] <- vi
-    cl[["prior"]] <- prior
-    cl[["mute_stan"]] <- mute_stan
-    cl[["standardize"]] <- standardize
-    cl[["intercept"]] <- intercept
-    cl[["formula"]] <- formula
-    if(!is.null(vi_column)) cl[["vi_column"]] <- vi_column
-    if(!is.null(study_column)) cl[["study_column"]] <- study_column
+    cl[c("x", "y", "vi", "prior", "mute_stan", "standardize",
+         "intercept", "formula", "terms", "xlevels", "contrasts")] <-
+      list(X, Y, vi, prior, mute_stan, standardize, intercept, formula,
+           stats::delete.response(mt), stats::.getXlevels(mt, mf), contrasts)
+    if(!is.null(vi_column)) cl["vi_column"] <- list(vi_column)
+    if(!is.null(study_column)) cl["study_column"] <- list(study_column)
     eval.parent(cl)
 }
 
@@ -268,7 +279,7 @@ brma.default <-
     if(anyNA(X) | anyNA(Y)) stop("The function brma() requires complete data.")
 
     dots <- list(...)
-    outputdots <- match(c("formula", "vi_column", "study_column"), names(dots), nomatch = 0L)
+    outputdots <- match(c("formula", "terms", "vi_column", "study_column", "xlevels", "contrasts"), names(dots), nomatch = 0L)
     if(any(outputdots > 0)){
       foroutput <- dots[outputdots]
       dots <- dots[-outputdots]
@@ -313,10 +324,12 @@ brma.default <-
       threelevel <- length(unique(study)) > 1
     }
     # Check if standardize is valid
-    if(!length(standardize) == 2) stop("Argument 'standardize' must be a list with two elements: list(center = c(mean(X1), mean(X2), mean(X...)), scale = c(sd(X1), sd(X2), sd(X...))).")
-    if(!(length(standardize[[1]] == ncol(X) & length(standardize[[2]] == ncol(X))))){
+    if(!is.list(standardize) || length(standardize) != 2L) stop("Argument 'standardize' must be a list with two elements: list(center = c(mean(X1), mean(X2), mean(X...)), scale = c(sd(X1), sd(X2), sd(X...))).")
+    if(length(standardize[[1]]) != ncol(X) || length(standardize[[2]]) != ncol(X) ||
+       any(!is.finite(standardize[[1]])) || any(!is.finite(standardize[[2]])) || any(standardize[[2]] < 0)) {
       stop("Both elements of argument 'standardize' must be as long as the number of predictors.")
     }
+    standardize[[2]][standardize[[2]] == 0] <- 1
     Xunscale <- do.call(unscale, c(list(x = X), standardize))
     names(standardize) <- c("means_X", "sds_X")
     if(ncol(X) == 1){

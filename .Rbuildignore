@@ -14,6 +14,11 @@ paper/
 ^CRAN-SUBMISSION$
 ^doc$
 ^Meta$
+^vignettes/cache_[^/]+$
 ^fitlasso\.RData$
 ^brma_results\.RData$
 ^fit_hs\.RData$
+^publish_package\.R$
+^compile\.log$
+^pema_hex\.png$
+^make_hexsticker\.R$

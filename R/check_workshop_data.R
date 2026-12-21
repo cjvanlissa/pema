@@ -65,13 +65,11 @@ check_dependencies <- function (packages = "metaforest")
 #' @return Invisibly returns a logical TRUE/FALSE, indicating whether all checks
 #' have passed.
 #' @examples
-#' check_workshop_data(bonapersona)
+#' check_workshop_data()
 #' @rdname check_workshop_data
 #' @export
 check_workshop_data <- function(df = NULL){
-  if(is.null(df)){
-    df <- pema::bonapersona
-  }
+
   no_errors <- TRUE
   has_dep <- no_errors & check_dependencies(packages = c("pema", "metaforest", "ranger"))
 

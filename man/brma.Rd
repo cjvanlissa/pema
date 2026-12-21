@@ -38,7 +38,7 @@ brma(x, ...)
 \item{x}{An k x m numeric matrix, where k is the number of effect sizes and m
 is the number of moderators.}
 
-\item{...}{Additional arguments passed on to \code{\link[rstan:stanmodel-method-sampling]{rstan::sampling()}}.
+\item{...}{Additional arguments passed on to \code{\link[rstan:sampling]{rstan::sampling()}}.
 Use this, e.g., to override default arguments of that function.}
 
 \item{formula}{An object of class \code{formula} (or one that can be coerced to
@@ -72,7 +72,10 @@ elements: \code{list(center = c(mean(X1) , mean(X2), mean(X...)), scale = c(sd(X
 only to restore parameter estimates to the original scale of the predictors.
 This is useful, e.g., to standardize continuous and dichotomous variables
 separately. Defaults to \code{TRUE}, which is recommended so that shrinking
-affects all parameters similarly.}
+affects all parameters similarly. Constant moderator columns are assigned a
+scale of one when standardization is enabled. With an intercept, constant
+columns center to zero; without an intercept, they remain on their original
+scale. This prevents undefined values in a fit or resampling fold.}
 
 \item{prior}{Numeric vector, specifying the prior to use. Note that the
 different \code{method}s require this vector to contain specific named
@@ -109,7 +112,7 @@ A \code{list} object of class \code{brma}, with the following structure:
 \description{
 This function conducts Bayesian regularized meta-regression (Van Lissa & Van
 Erp, 2021). It uses the \code{stan} function
-\link[rstan:stanmodel-method-sampling]{rstan::sampling} to fit the model. A lasso or horseshoe prior is used to
+\link[rstan:sampling]{rstan::sampling} to fit the model. A lasso or horseshoe prior is used to
 shrink the regression coefficients of irrelevant moderators towards zero.
 See Details.
 }

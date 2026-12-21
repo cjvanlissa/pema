@@ -1,0 +1,625 @@
+---
+title: "Comparing Meta-Regression Methods"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteIndexEntry{Comparing Meta-Regression Methods}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+options(knitr.kable.NA = '')
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+run_everything <- isTRUE(as.logical(toupper(
+  Sys.getenv("PEMA_RUN_EVERYTHING", "false")
+)))
+show_results <- isTRUE(as.logical(toupper(
+  Sys.getenv("PEMA_SHOW_RESULTS", "false")
+)))
+```
+
+## Purpose
+
+This vignette compares several approaches to meta-regression using the
+`castells_2022` dataset included with `pema`. 
+These data originated from a published meta-analysis
+of 94 randomized, placebo-controlled pharmacological trials for attention deficit hyperactivity disorder ([Castells et al., 2022](https://doi.org/10.1093/ijnp/pyab054)).
+The outcome of interest was placebo response strength.
+The authors originally
+compared the ability of RMA and MetaForest, a machine learning-based moderator selection method ([Van Lissa, 2020](https://doi.org/10.4324/9780429273872-16)),
+to predict placebo response based on 19 candidate moderators pertaining to patient, intervention,
+and study design characteristics.
+The outcome is change in ADHD symptom severity in the placebo group. More negative values indicate greater symptom improvement.
+
+In this vignette, we compare conventional random-effects meta-regression, two-step LASSO,
+Bayesian regularized meta-regression (BRMA), LASSO regularized
+meta-regression (LRMA), and MetaForest. Predictive performance is assessed
+with five-fold clustered cross-validation.
+This means that effect sizes from the same study stay in the same fold, so a study cannot contribute to both training and test data in a fold.
+
+## Packages and data
+
+Install the packages below before running the examples if they are not
+already installed:
+
+```{r data}
+library(pema)
+library(metafor)
+library(glmnet)
+library(metaforest)
+# Load the data
+data("castells_2022", package = "pema")
+dat <- castells_2022
+
+moderators <- c(
+  "mean_age", "prop_male", "adhd_severity", "treatment_naive",
+  "prop_white", "stimulant", "therapy", "approved_drug",
+  "parallel_design", "study_sites", "fixed_dosage", "duration",
+  "prop_placebo", "comorbidity", "itt", "year", "usa",
+  "sponsorship", "high_rob"
+)
+# Prepare predictor matrix and response vector
+X <- as.matrix(dat[, moderators, drop = FALSE])
+y <- dat$yi
+vi <- dat$vi
+study_id <- dat$id
+
+```
+
+Each row is a trial record. `id` identifies the study, `yi` is the mean
+placebo-group change, and `vi` is its sampling variance. The remaining
+columns are study, participant, and intervention characteristics. The
+dataset documentation (`?castells_2022`) describes each moderator.
+
+## Grouped cross-validation folds
+
+First, assign studies to five outer folds. We use these folds to estimate
+out-of-sample predictive performance. Within each outer training set, a
+second grouped assignment is used by methods that tune their penalty through
+cross-validation.
+Note that cross-validation fits several models in every fold and can take
+time, particularly for the Bayesian models.
+
+```{r outer-folds}
+set.seed(2168)
+
+k <- 5L
+study_levels <- unique(study_id)
+study_fold <- sample(rep(seq_len(k), length.out = length(study_levels)))
+outer_fold <- study_fold[match(study_id, study_levels)]
+
+table(outer_fold)
+```
+
+```{r cross-validation-results, echo=FALSE, eval=run_everything || show_results}
+cv_results <- pema:::run_cached({
+  method_names <- c(
+    "RMA",
+    "Two-step LASSO (min)",
+    "Two-step LASSO (1SE)",
+    "BRMA (LASSO)",
+    "BRMA (horseshoe)",
+    "LRMA (min)",
+    "LRMA (1SE)",
+    "MetaForest"
+  )
+
+  predictions <- matrix(
+    NA_real_, nrow = nrow(dat), ncol = length(method_names),
+    dimnames = list(NULL, method_names)
+  )
+  baseline <- rep(NA_real_, nrow(dat))
+
+  for (fold in seq_len(k)) {
+    test <- outer_fold == fold
+    train <- !test
+    X_train <- X[train, , drop = FALSE]
+    X_test <- X[test, , drop = FALSE]
+    y_train <- y[train]
+    vi_train <- vi[train]
+    id_train <- study_id[train]
+    id_test <- study_id[test]
+
+    inner_studies <- unique(id_train)
+    inner_study_fold <- sample(
+      rep(seq_len(k), length.out = length(inner_studies))
+    )
+    inner_fold <- inner_study_fold[match(id_train, inner_studies)]
+    baseline[test] <- mean(y_train)
+
+    fit_rma <- metafor::rma(
+      yi = y_train, vi = vi_train, mods = X_train, method = "REML"
+    )
+    predictions[test, "RMA"] <- predict(fit_rma, newmods = X_test)$pred
+
+    fit_lasso <- glmnet::cv.glmnet(
+      x = X_train, y = y_train, weights = 1 / vi_train,
+      alpha = 1, foldid = inner_fold, standardize = TRUE
+    )
+
+    coef_min <- as.matrix(stats::coef(fit_lasso, s = "lambda.min"))
+    selected_min <- rownames(coef_min)[coef_min[, 1] != 0]
+    selected_min <- setdiff(selected_min, "(Intercept)")
+    if (length(selected_min) > 0) {
+      fit_2step_min <- metafor::rma(
+        yi = y_train, vi = vi_train,
+        mods = X_train[, selected_min, drop = FALSE], method = "REML"
+      )
+      predictions[test, "Two-step LASSO (min)"] <- predict(
+        fit_2step_min, newmods = X_test[, selected_min, drop = FALSE]
+      )$pred
+    } else {
+      fit_2step_min <- metafor::rma(yi = y_train, vi = vi_train, method = "REML")
+      predictions[test, "Two-step LASSO (min)"] <- predict(fit_2step_min)$pred
+    }
+
+    coef_1se <- as.matrix(stats::coef(fit_lasso, s = "lambda.1se"))
+    selected_1se <- rownames(coef_1se)[coef_1se[, 1] != 0]
+    selected_1se <- setdiff(selected_1se, "(Intercept)")
+    if (length(selected_1se) > 0) {
+      fit_2step_1se <- metafor::rma(
+        yi = y_train, vi = vi_train,
+        mods = X_train[, selected_1se, drop = FALSE], method = "REML"
+      )
+      predictions[test, "Two-step LASSO (1SE)"] <- predict(
+        fit_2step_1se, newmods = X_test[, selected_1se, drop = FALSE]
+      )$pred
+    } else {
+      fit_2step_1se <- metafor::rma(yi = y_train, vi = vi_train, method = "REML")
+      predictions[test, "Two-step LASSO (1SE)"] <- predict(fit_2step_1se)$pred
+    }
+
+    brma_train <- data.frame(yi = y_train, vi = vi_train, X_train)
+    brma_test <- as.data.frame(X_test)
+    fit_brma_lasso <- pema::brma(
+      yi ~ ., data = brma_train, vi = "vi", method = "lasso"
+    )
+    predictions[test, "BRMA (LASSO)"] <-
+      predict(fit_brma_lasso, newdata = brma_test)
+    fit_brma_hs <- pema::brma(
+      yi ~ ., data = brma_train, vi = "vi", method = "hs"
+    )
+    predictions[test, "BRMA (horseshoe)"] <-
+      predict(fit_brma_hs, newdata = brma_test)
+
+    fit_lrma <- pema::cv.lrma(
+      x = X_train, y = y_train, vi = vi_train,
+      folds = k, study = id_train, seed = 2168 + fold
+    )
+    predictions[test, "LRMA (min)"] <-
+      predict(fit_lrma, newdata = X_test, lambda = "min")
+    predictions[test, "LRMA (1SE)"] <-
+      predict(fit_lrma, newdata = X_test, lambda = "1se")
+
+    metaforest_train <- data.frame(
+      yi = y_train, vi = vi_train, study = id_train, X_train,
+      check.names = FALSE
+    )
+    fit_metaforest <- metaforest::MetaForest(
+      yi ~ ., data = metaforest_train, vi = "vi", study = "study",
+      whichweights = "random", importance = "permutation"
+    )
+    metaforest_test <- data.frame(
+      vi = vi[test], study = id_test, X_test, check.names = FALSE
+    )
+    predictions[test, "MetaForest"] <-
+      predict(fit_metaforest, data = metaforest_test)$predictions
+  }
+
+  complete_predictions <- colSums(is.finite(predictions)) == nrow(predictions)
+  prediction_sse <- colSums((predictions - y)^2, na.rm = TRUE)
+  baseline_sse <- sum((y - baseline)^2)
+  predictive_r2 <- 1 - prediction_sse / baseline_sse
+  predictive_r2[!complete_predictions] <- NA_real_
+  performance <- data.frame(
+    method = names(predictive_r2),
+    predictive_R2 = unname(predictive_r2),
+    row.names = NULL
+  )
+
+  list(
+    predictions = predictions,
+    baseline = baseline,
+    performance = performance
+  )
+})
+
+if (exists("cv_results")) {
+  predictions <- cv_results$predictions
+  baseline <- cv_results$baseline
+  performance <- cv_results$performance
+}
+```
+
+## Cross-validated model comparison
+
+The following loop holds out one group of studies at a time. Inside each
+iteration, all models are fitted using the same training records and predict
+the same held-out records. LASSO tuning folds are also grouped by study;
+`cv.lrma()` can create these grouped folds from the `study` argument.
+
+```{r cross-validation-code, eval=FALSE}
+method_names <- c(
+  "RMA",
+  "Two-step LASSO (min)",
+  "Two-step LASSO (1SE)",
+  "BRMA (LASSO)",
+  "BRMA (horseshoe)",
+  "LRMA (min)",
+  "LRMA (1SE)",
+  "MetaForest"
+)
+
+predictions <- matrix(
+  NA_real_,
+  nrow = nrow(dat),
+  ncol = length(method_names),
+  dimnames = list(NULL, method_names)
+)
+baseline <- rep(NA_real_, nrow(dat))
+
+for (fold in seq_len(k)) {
+  test <- outer_fold == fold
+  train <- !test
+
+  X_train <- X[train, , drop = FALSE]
+  X_test <- X[test, , drop = FALSE]
+  y_train <- y[train]
+  vi_train <- vi[train]
+  id_train <- study_id[train]
+  id_test <- study_id[test]
+
+  # Create inner folds by assigning whole studies to folds.
+  inner_studies <- unique(id_train)
+  inner_study_fold <- sample(
+    rep(seq_len(k), length.out = length(inner_studies))
+  )
+  inner_fold <- inner_study_fold[match(id_train, inner_studies)]
+
+  baseline[test] <- mean(y_train)
+
+  # Conventional random-effects meta-regression with all moderators.
+  fit_rma <- metafor::rma(
+    yi = y_train,
+    vi = vi_train,
+    mods = X_train,
+    method = "REML"
+  )
+  predictions[test, "RMA"] <- predict(fit_rma, newmods = X_test)$pred
+
+  # Two-step LASSO: select moderators with glmnet, then refit with metafor.
+  fit_lasso <- glmnet::cv.glmnet(
+    x = X_train,
+    y = y_train,
+    weights = 1 / vi_train,
+    alpha = 1,
+    foldid = inner_fold,
+    standardize = TRUE
+  )
+
+  coef_min <- as.matrix(stats::coef(fit_lasso, s = "lambda.min"))
+  selected_min <- rownames(coef_min)[coef_min[, 1] != 0]
+  selected_min <- setdiff(selected_min, "(Intercept)")
+  if (length(selected_min) > 0) {
+    fit_2step_min <- metafor::rma(
+      yi = y_train, vi = vi_train,
+      mods = X_train[, selected_min, drop = FALSE], method = "REML"
+    )
+    predictions[test, "Two-step LASSO (min)"] <-
+      predict(fit_2step_min, newmods = X_test[, selected_min, drop = FALSE])$pred
+  } else {
+    fit_2step_min <- metafor::rma(yi = y_train, vi = vi_train, method = "REML")
+    predictions[test, "Two-step LASSO (min)"] <-
+      predict(fit_2step_min)$pred
+  }
+
+  coef_1se <- as.matrix(stats::coef(fit_lasso, s = "lambda.1se"))
+  selected_1se <- rownames(coef_1se)[coef_1se[, 1] != 0]
+  selected_1se <- setdiff(selected_1se, "(Intercept)")
+  if (length(selected_1se) > 0) {
+    fit_2step_1se <- metafor::rma(
+      yi = y_train, vi = vi_train,
+      mods = X_train[, selected_1se, drop = FALSE], method = "REML"
+    )
+    predictions[test, "Two-step LASSO (1SE)"] <-
+      predict(fit_2step_1se, newmods = X_test[, selected_1se, drop = FALSE])$pred
+  } else {
+    fit_2step_1se <- metafor::rma(yi = y_train, vi = vi_train, method = "REML")
+    predictions[test, "Two-step LASSO (1SE)"] <-
+      predict(fit_2step_1se)$pred
+  }
+
+  # BRMA fits the selected prior while accounting for sampling variances.
+  brma_train <- data.frame(yi = y_train, vi = vi_train, X_train)
+  brma_test <- as.data.frame(X_test)
+
+  fit_brma_lasso <- pema::brma(
+    yi ~ ., data = brma_train, vi = "vi", method = "lasso"
+  )
+  predictions[test, "BRMA (LASSO)"] <-
+    predict(fit_brma_lasso, newdata = brma_test)
+
+  fit_brma_hs <- pema::brma(
+    yi ~ ., data = brma_train, vi = "vi", method = "hs"
+  )
+  predictions[test, "BRMA (horseshoe)"] <-
+    predict(fit_brma_hs, newdata = brma_test)
+
+  # LRMA performs grouped cross-validation to select its penalty.
+  fit_lrma <- pema::cv.lrma(
+    x = X_train,
+    y = y_train,
+    vi = vi_train,
+    folds = k,
+    study = id_train,
+    seed = 2168 + fold
+  )
+  predictions[test, "LRMA (min)"] <-
+    predict(fit_lrma, newdata = X_test, lambda = "min")
+  predictions[test, "LRMA (1SE)"] <-
+    predict(fit_lrma, newdata = X_test, lambda = "1se")
+
+  # MetaForest uses study as the grouping variable and the same outer folds.
+  metaforest_train <- data.frame(
+    yi = y_train, vi = vi_train, study = id_train, X_train,
+    check.names = FALSE
+  )
+  fit_metaforest <- metaforest::MetaForest(
+    yi ~ ., data = metaforest_train, vi = "vi", study = "study",
+    whichweights = "random", importance = "permutation"
+  )
+  metaforest_test <- data.frame(
+    vi = vi[test], study = id_test, X_test, check.names = FALSE
+  )
+  predictions[test, "MetaForest"] <-
+    predict(fit_metaforest, data = metaforest_test)$predictions
+}
+```
+
+Calculate predictive \(R^2\) relative to a simple baseline that predicts the
+training-set mean in each fold. This can be negative when a method predicts
+worse than the baseline.
+
+```{r predictive-performance, eval=show_results}
+complete_predictions <- colSums(is.finite(predictions)) == nrow(predictions)
+prediction_sse <- colSums((predictions - y)^2, na.rm = TRUE)
+baseline_sse <- sum((y - baseline)^2)
+
+predictive_r2 <- 1 - prediction_sse / baseline_sse
+predictive_r2[!complete_predictions] <- NA_real_
+
+performance <- data.frame(
+  method = names(predictive_r2),
+  predictive_R2 = unname(predictive_r2),
+  row.names = NULL
+)
+performance[order(performance$predictive_R2, decreasing = TRUE), ]
+```
+
+## Fit models to all records
+
+After evaluating predictive performance, fit the models to the complete
+dataset for coefficient and variable-importance summaries. These summaries
+describe the fitted models; the cross-validated performance above remains the
+basis for comparing out-of-sample prediction.
+
+```{r final-model-coefficients, echo=FALSE, eval=run_everything || show_results}
+final_results <- pema:::run_cached({
+  fit_rma_all <- metafor::rma(yi = y, vi = vi, mods = X, method = "REML")
+
+  set.seed(2168)
+  full_studies <- unique(study_id)
+  full_study_fold <- sample(rep(seq_len(k), length.out = length(full_studies)))
+  full_fold <- full_study_fold[match(study_id, full_studies)]
+  fit_lasso_all <- glmnet::cv.glmnet(
+    x = X, y = y, weights = 1 / vi, alpha = 1,
+    foldid = full_fold, standardize = TRUE
+  )
+
+  coef_min <- as.matrix(stats::coef(fit_lasso_all, s = "lambda.min"))
+  selected_min <- rownames(coef_min)[coef_min[, 1] != 0]
+  selected_min <- setdiff(selected_min, "(Intercept)")
+  if (length(selected_min) > 0) {
+    fit_2step_min <- metafor::rma(
+      yi = y, vi = vi, mods = X[, selected_min, drop = FALSE], method = "REML"
+    )
+  } else {
+    fit_2step_min <- metafor::rma(yi = y, vi = vi, method = "REML")
+  }
+
+  coef_1se <- as.matrix(stats::coef(fit_lasso_all, s = "lambda.1se"))
+  selected_1se <- rownames(coef_1se)[coef_1se[, 1] != 0]
+  selected_1se <- setdiff(selected_1se, "(Intercept)")
+  if (length(selected_1se) > 0) {
+    fit_2step_1se <- metafor::rma(
+      yi = y, vi = vi, mods = X[, selected_1se, drop = FALSE], method = "REML"
+    )
+  } else {
+    fit_2step_1se <- metafor::rma(yi = y, vi = vi, method = "REML")
+  }
+
+  brma_data <- data.frame(yi = y, vi = vi, X)
+  fit_brma_all <- pema::brma(
+    yi ~ ., data = brma_data, vi = "vi", method = "lasso"
+  )
+  fit_brma_hs_all <- pema::brma(
+    yi ~ ., data = brma_data, vi = "vi", method = "hs"
+  )
+
+  fit_lrma_all <- pema::cv.lrma(
+    x = X, y = y, vi = vi, folds = k, study = study_id, seed = 2168
+  )
+
+  metaforest_data <- data.frame(
+    yi = y, vi = vi, study = study_id, X, check.names = FALSE
+  )
+  fit_metaforest_all <- metaforest::MetaForest(
+    yi ~ ., data = metaforest_data, vi = "vi", study = "study",
+    whichweights = "random", importance = "permutation"
+  )
+
+  list(
+    fit_rma_all = fit_rma_all,
+    fit_2step_min = fit_2step_min,
+    fit_2step_1se = fit_2step_1se,
+    fit_brma_all = fit_brma_all,
+    fit_brma_hs_all = fit_brma_hs_all,
+    fit_lrma_all = fit_lrma_all,
+    variable_importance = fit_metaforest_all$forest$variable.importance
+  )
+})
+if (exists("final_results")) {
+  fit_rma_all <- final_results$fit_rma_all
+  fit_2step_min <- final_results$fit_2step_min
+  fit_2step_1se <- final_results$fit_2step_1se
+  fit_brma_all <- final_results$fit_brma_all
+  fit_brma_hs_all <- final_results$fit_brma_hs_all
+  fit_lrma_all <- final_results$fit_lrma_all
+  variable_importance <- final_results$variable_importance
+}
+```
+
+```{r final-model-code, eval=FALSE}
+fit_rma_all <- metafor::rma(yi = y, vi = vi, mods = X, method = "REML")
+
+set.seed(2168)
+full_studies <- unique(study_id)
+full_study_fold <- sample(rep(seq_len(k), length.out = length(full_studies)))
+full_fold <- full_study_fold[match(study_id, full_studies)]
+fit_lasso_all <- glmnet::cv.glmnet(
+  x = X, y = y, weights = 1 / vi, alpha = 1,
+  foldid = full_fold, standardize = TRUE
+)
+
+coef_min <- as.matrix(stats::coef(fit_lasso_all, s = "lambda.min"))
+selected_min <- rownames(coef_min)[coef_min[, 1] != 0]
+selected_min <- setdiff(selected_min, "(Intercept)")
+if (length(selected_min) > 0) {
+  fit_2step_min <- metafor::rma(
+    yi = y, vi = vi, mods = X[, selected_min, drop = FALSE], method = "REML"
+  )
+} else {
+  fit_2step_min <- metafor::rma(yi = y, vi = vi, method = "REML")
+}
+
+coef_1se <- as.matrix(stats::coef(fit_lasso_all, s = "lambda.1se"))
+selected_1se <- rownames(coef_1se)[coef_1se[, 1] != 0]
+selected_1se <- setdiff(selected_1se, "(Intercept)")
+if (length(selected_1se) > 0) {
+  fit_2step_1se <- metafor::rma(
+    yi = y, vi = vi, mods = X[, selected_1se, drop = FALSE], method = "REML"
+  )
+} else {
+  fit_2step_1se <- metafor::rma(yi = y, vi = vi, method = "REML")
+}
+
+brma_data <- data.frame(yi = y, vi = vi, X)
+fit_brma_all <- pema::brma(
+  yi ~ ., data = brma_data, vi = "vi", method = "lasso"
+)
+fit_brma_hs_all <- pema::brma(
+  yi ~ ., data = brma_data, vi = "vi", method = "hs"
+)
+
+fit_lrma_all <- pema::cv.lrma(
+  x = X, y = y, vi = vi, folds = k, study = study_id, seed = 2168
+)
+coef(fit_lrma_all$fit)
+coef(fit_lrma_all$fit_1se)
+
+metaforest_data <- data.frame(
+  yi = y, vi = vi, study = study_id, X, check.names = FALSE
+)
+fit_metaforest_all <- metaforest::MetaForest(
+  yi ~ ., data = metaforest_data, vi = "vi", study = "study",
+  whichweights = "random", importance = "permutation"
+)
+variable_importance <- fit_metaforest_all$forest$variable.importance
+```
+
+```{r final-model-summaries, eval=show_results}
+coefficient_terms <- c("(Intercept)", moderators)
+
+rma_beta <- fit_rma_all$beta
+if (is.list(rma_beta)) rma_beta <- rma_beta$b
+rma_coef <- drop(rma_beta)
+if (!is.null(rownames(rma_beta))) names(rma_coef) <- rownames(rma_beta)
+names(rma_coef)[names(rma_coef) == "intrcpt"] <- "(Intercept)"
+
+two_step_min_beta <- fit_2step_min$beta
+if (is.list(two_step_min_beta)) two_step_min_beta <- two_step_min_beta$b
+two_step_min_coef <- drop(two_step_min_beta)
+if (!is.null(rownames(two_step_min_beta)))
+  names(two_step_min_coef) <- rownames(two_step_min_beta)
+names(two_step_min_coef)[names(two_step_min_coef) == "intrcpt"] <- "(Intercept)"
+
+two_step_1se_beta <- fit_2step_1se$beta
+if (is.list(two_step_1se_beta)) two_step_1se_beta <- two_step_1se_beta$b
+two_step_1se_coef <- drop(two_step_1se_beta)
+if (!is.null(rownames(two_step_1se_beta)))
+  names(two_step_1se_coef) <- rownames(two_step_1se_beta)
+names(two_step_1se_coef)[names(two_step_1se_coef) == "intrcpt"] <- "(Intercept)"
+
+brma_lasso_coef <- fit_brma_all$coefficients[, "mean"]
+names(brma_lasso_coef)[names(brma_lasso_coef) == "Intercept"] <- "(Intercept)"
+brma_hs_coef <- fit_brma_hs_all$coefficients[, "mean"]
+names(brma_hs_coef)[names(brma_hs_coef) == "Intercept"] <- "(Intercept)"
+
+lrma_min_coef <- coef(fit_lrma_all$fit)
+lrma_1se_coef <- coef(fit_lrma_all$fit_1se)
+
+coefficient_table <- data.frame(
+  Term = coefficient_terms,
+  RMA = unname(rma_coef[coefficient_terms]),
+  `Two-step LASSO (min)` = unname(two_step_min_coef[coefficient_terms]),
+  `Two-step LASSO (1SE)` = unname(two_step_1se_coef[coefficient_terms]),
+  `BRMA (LASSO)` = unname(brma_lasso_coef[coefficient_terms]),
+  `BRMA (horseshoe)` = unname(brma_hs_coef[coefficient_terms]),
+  `LRMA (min)` = unname(lrma_min_coef[coefficient_terms]),
+  `LRMA (1SE)` = unname(lrma_1se_coef[coefficient_terms]),
+  `MetaForest importance` = c(
+    NA_real_, unname(variable_importance[moderators])
+  ),
+  check.names = FALSE
+)
+
+knitr::kable(
+  coefficient_table,
+  digits = 2,
+  na = "",
+  caption = paste(
+    "Regression coefficients by method (and variable importance for MetaForest)."
+  )
+)
+```
+
+Blank cells indicate that a selection method did not retain a moderator. The
+MetaForest column contains permutation variable-importance scores; those
+scores are not signed regression coefficients and should be interpreted on
+their own scale.
+
+## Interpretation
+
+To choose a final model, one would typically use a cross-validated error metric, like cross-validated $R^2$ in the output above.
+For these results, one might choose MetaForest, or LRMA if an easy-to-interpret linear model is preferred.
+
+Examining the coefficient table, we see that the regression methods agree on several patterns. Therapy has a negative
+coefficient in every regression fit, while publication year and the proportion
+of participants who were male also have negative coefficients across most
+methods. Sponsorship and intention-to-treat analysis have positive
+coefficients across the fitted regression models.
+
+The selection and regularization methods differ in how many moderators they
+retain and how strongly they shrink estimates. Two-step LASSO eliminates some
+moderators, especially under the 1SE rule.
+LRMA shrinks many moderators to zero, especially under the 1SE rule.
+BRMA estimates coefficients for all moderators, but most are closer to zero than the
+corresponding RMA coefficients.
+Note that the intercept of RMA is inflated because the variables are not centered in this analysis, so it is not directly meaningful as a typical placebo response without first accounting for the values of moderators.
+
+MetaForest assigns its largest importance scores to publication year, number
+of study sites, and proportion of White participants, followed by sponsorship.
+Importance scores indicate how important moderators are for prediction, not what the shape of their relationship with the outcome is.

@@ -1,9 +1,9 @@
 ---
-title: "Tutorial: Machine Learning-Informed Meta-Analysis"
+title: "Machine Learning-Informed Meta-Analysis"
 output: pema:::webex_vignette
 bibliography: tutorial.bib
 vignette: >
-  %\VignetteIndexEntry{meta-analysis_tutorial}
+  %\VignetteIndexEntry{Machine Learning-Informed Meta-Analysis}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -14,13 +14,19 @@ knitr::opts_chunk$set(
   eval = (requireNamespace("metafor", quietly = TRUE) & requireNamespace("mice", quietly = TRUE) & requireNamespace("metaforest", quietly = TRUE) & requireNamespace("bain", quietly = TRUE) & requireNamespace("metafor", quietly = TRUE) & knitr::is_html_output()),
   comment = "#>"
 )
+run_everything <- isTRUE(as.logical(toupper(
+  Sys.getenv("PEMA_RUN_EVERYTHING", "false")
+)))
+show_results <- isTRUE(as.logical(toupper(
+  Sys.getenv("PEMA_SHOW_RESULTS", "false")
+)))
 ```
 
 
 ## Tutorial Requirements
 
 1. Install R and then RStudio
-    + Follow the instructions here: <https://posit.co/download/rstudio-desktop/>
+    + Follow the instructions here: <https://docs.posit.co/ide/user/?ref=rstudio-legacy#rstudio-ide-oss-downloads>
 2. Open RStudio.  
     Now, run the setup script for this workshop.  
     In the window labeled "Console", paste this code and press [Enter]: 
@@ -604,6 +610,11 @@ Regression methods, which usually utilize minimization or maximization procedure
 
 # Penalized Meta-Regression
 
+The BRMA and MetaForest fits in this tutorial are cached because they can take
+substantial time to run. Set `PEMA_RUN_EVERYTHING=true` when rendering to
+compute and cache them, or set `PEMA_SHOW_RESULTS=true` to display cached
+results.
+
 Meta-regression can be used to account for potentially relevant between-studies differences.
 However, we previously saw that the number of candidate moderators is often high relative to the number of studies.
 This introduces risks of overfitting, spurious results, and model non-convergence.
@@ -655,14 +666,23 @@ fit_lasso <- brma(yi ~ .,
                   prior = c(df = 1, scale = 1),
                   mute_stan = FALSE)
 ```
-```{r, echo = FALSE, eval = TRUE}
-# fit_lasso <- readRDS("fitlasso.RData")
-# sum <- summary(fit_lasso)
-# saveRDS(sum$coefficients[, c("mean", "sd", "2.5%", "97.5%", "n_eff", "Rhat")], "sum.RData")
-# saveRDS(I2(fit_lasso), "i2.RData")
-
-sums <- readRDS("sum.RData")
-# i2s <- readRDS("i2.RData")
+```{r brma-lasso-results, echo = FALSE, eval = run_everything || show_results}
+lasso_results <- pema:::run_cached({
+  set.seed(1)
+  fit_lasso <- brma(
+    yi ~ ., data = df_brma, vi = "vi", method = "lasso",
+    prior = c(df = 1, scale = 1), mute_stan = FALSE
+  )
+  sum_lasso <- summary(fit_lasso)
+  list(
+    fit = fit_lasso,
+    summary = sum_lasso$coefficients[
+      , c("mean", "sd", "2.5%", "97.5%", "n_eff", "Rhat")
+    ]
+  )
+})
+fit_lasso <- lasso_results$fit
+sums <- lasso_results$summary
 ```
 
 #### Assessing convergence and interpreting the results
@@ -673,7 +693,7 @@ We can request the results using the `summary` function. Before we interpret the
 sum <- summary(fit_lasso)
 sum$coefficients[, c("mean", "sd", "2.5%", "97.5%", "n_eff", "Rhat")]
 ```
-```{r, echo = FALSE}
+```{r, echo = FALSE, eval = show_results}
 sums <- data.frame(sums, check.names = FALSE)
 sums$Sig <- c("*", "")[as.integer(apply(sums[, c("2.5%", 
     "97.5%")], 1, function(x) {
@@ -705,6 +725,17 @@ fit_hs <- brma(yi ~ .,
                data = df_brma_threelevel,
                vi = "vi",
                study = "study_id")
+```
+```{r brma-threelevel-data, echo=FALSE}
+df_brma_threelevel <- df[, c("yi", "vi", "study_id", mods)]
+```
+```{r brma-horseshoe-threelevel-results, echo=FALSE, eval=run_everything || show_results}
+fit_hs <- pema:::run_cached({
+  set.seed(7)
+  brma(
+    yi ~ ., data = df_brma_threelevel, vi = "vi", study = "study_id"
+  )
+})
 ```
 
 ### More Information
@@ -748,12 +779,16 @@ num.trees = 10000)
 # Plot convergence trajectory
 plot(check_conv)
 ```
+```{r metaforest-convergence-results, echo=FALSE, eval=run_everything || show_results}
+check_conv <- pema:::run_cached({
+  set.seed(74)
+  metaforest::MetaForest(
+    yi ~ ., data = df_brma_threelevel, study = "study_id",
+    whichweights = "random", num.trees = 10000
+  )
+})
+```
 ```{r echo = FALSE, out.width = "70%"}
-# saveRDS(check_conv, "check_conv.RData")
-#check_conv <- readRDS("check_conv.RData")
-# Plot convergence trajectory
-#p <- plot(check_conv)
-#ggsave("check_conv.png", device = "png", p)
 knitr::include_graphics("check_conv.png")
 ```
 
@@ -763,74 +798,156 @@ This model converges at around 2500 trees.
 ### Model Tuning
 
 Machine learning models often have hyperparameters that must be tuned to get good performance for a specific learning task.
-We can tune the model using the R package `caret`. As tuning parameters, we consider all
-three types of weights (uniform, fixed-, and random-effects), the number of candidate variables at each split from 2–6, and a minimum node size from 2–6. We
-select the model with smallest root mean squared prediction error (RMSE) as the
-final model, based on 5-fold clustered cross-validation. Clustered cross-validation
-means that effect sizes from the same study are always included in the same fold,
-to account for the dependency in the data. Note that the number of folds cannot
-exceed the number of clusters in the data. Moreover, if the number of clusters is
-very small, one might have to resort to specifying the same number of folds as
-clusters. Model tuning is computationally intensive and might take a long time.
+MetaForest has several hyperparameters, which we can tune by performing a grid search.
+We compare the three available
+weighting schemes, values of `mtry` from 2 to 6, and minimum node sizes from 2
+to 6.
+Note that the same five study-grouped folds are used for each combination of hyperparameters, to eliminate the influence of Monte Carlo error.
 
+The grid has 75 combinations. The loop below fits each combination once per
+fold, records its held-out squared error, and then selects the combination
+with the lowest pooled RMSE. The search can take a while because it fits many
+forests.
 
-```{r eval = FALSE}
-# Load caret
-library(caret)
-# Set up 5-fold clustered CV
-grouped_cv <- trainControl(method = "cv",
-index = groupKFold(df_brma_threelevel$study_id, k = 5))
-
-# Set up a tuning grid
-tuning_grid <- expand.grid(whichweights = c("random", "fixed", "unif"),
-mtry = 2:6,
-min.node.size = 2:6)
-# X should contain only retained moderators, clustering variable, and vi
-X <- df_brma_threelevel[, c("study_id", "vi", mods)]
-# Train the model
+```{r metaforest-tuning-code, eval=FALSE}
 set.seed(3)
-mf_cv <- train(y = df_brma_threelevel$yi,
-x = X,
-study = "study_id", # Name of the clustering variable
-method = ModelInfo_mf(),
-trControl = grouped_cv,
-tuneGrid = tuning_grid,
-num.trees = 2500)
-# Best model tuning parameters
-mf_cv$results[which.min(mf_cv$results$RMSE), ]
+nfolds <- 5L
+study_levels <- unique(df_brma_threelevel$study_id)
+study_fold <- sample(rep(seq_len(nfolds), length.out = length(study_levels)))
+fold_id <- study_fold[match(df_brma_threelevel$study_id, study_levels)]
 
+tuning_grid <- expand.grid(
+  whichweights = c("random", "fixed", "unif"),
+  mtry = 2:6,
+  min.node.size = 2:6
+)
+fold_grid <- expand.grid(
+  candidate = seq_len(nrow(tuning_grid)),
+  fold = seq_len(nfolds)
+)
+fold_sse <- matrix(0, nrow = nrow(tuning_grid), ncol = nfolds)
+fold_n <- matrix(0, nrow = nrow(tuning_grid), ncol = nfolds)
+
+tuning_data <- df_brma_threelevel[
+  , c("yi", "vi", "study_id", mods)
+]
+
+for (i in seq_len(nrow(fold_grid))) {
+  candidate <- fold_grid$candidate[i]
+  fold <- fold_grid$fold[i]
+  test <- fold_id == fold
+  train <- !test
+
+  train_data <- tuning_data[train, , drop = FALSE]
+  test_data <- tuning_data[test, c("vi", "study_id", mods), drop = FALSE]
+
+  fit <- metaforest::MetaForest(
+    yi ~ ., data = train_data, vi = "vi", study = "study_id",
+    whichweights = tuning_grid$whichweights[candidate],
+    mtry = tuning_grid$mtry[candidate],
+    min.node.size = tuning_grid$min.node.size[candidate],
+    num.trees = 2500
+  )
+  prediction <- predict(fit, data = test_data)$predictions
+  fold_sse[candidate, fold] <- sum(
+    (tuning_data$yi[test] - prediction)^2
+  )
+  fold_n[candidate, fold] <- sum(test)
+}
+
+tuning_grid$RMSE <- sqrt(rowSums(fold_sse) / rowSums(fold_n))
+best_tuning <- tuning_grid[which.min(tuning_grid$RMSE), ]
+
+set.seed(4)
+final <- metaforest::MetaForest(
+  yi ~ ., data = tuning_data, vi = "vi", study = "study_id",
+  whichweights = best_tuning$whichweights,
+  mtry = best_tuning$mtry,
+  min.node.size = best_tuning$min.node.size,
+  num.trees = 2500
+)
+best_tuning
 ```
 
-```{r echo = FALSE}
-# saveRDS(mf_cv, "mf_cv.RData")
-# mf_cv <- readRDS("mf_cv.RData")
-# mf_cv$results[which.min(mf_cv$results$RMSE), ]
-structure(list(whichweights = structure(2L, levels = c("random", 
-"fixed", "unif"), class = "factor"), mtry = 3L, min.node.size = 3L, 
-    RMSE = 0.276090448574327, Rsquared = 0.293602765289174, MAE = 0.224021810024353, 
-    RMSESD = 0.0861323609105832, RsquaredSD = 0.295168175398074, 
-    MAESD = 0.0671963806985692), row.names = 32L, class = "data.frame")
+```{r metaforest-tuning-base-results, echo=FALSE, eval=run_everything || show_results}
+mf_tuning_results <- pema:::run_cached({
+  set.seed(3)
+  nfolds <- 5L
+  study_levels <- unique(df_brma_threelevel$study_id)
+  study_fold <- sample(rep(seq_len(nfolds), length.out = length(study_levels)))
+  fold_id <- study_fold[match(df_brma_threelevel$study_id, study_levels)]
 
+  tuning_grid <- expand.grid(
+    whichweights = c("random", "fixed", "unif"),
+    mtry = 2:6,
+    min.node.size = 2:6
+  )
+  fold_grid <- expand.grid(
+    candidate = seq_len(nrow(tuning_grid)),
+    fold = seq_len(nfolds)
+  )
+  fold_sse <- matrix(0, nrow = nrow(tuning_grid), ncol = nfolds)
+  fold_n <- matrix(0, nrow = nrow(tuning_grid), ncol = nfolds)
+  tuning_data <- df_brma_threelevel[
+    , c("yi", "vi", "study_id", mods)
+  ]
+
+  for (i in seq_len(nrow(fold_grid))) {
+    candidate <- fold_grid$candidate[i]
+    fold <- fold_grid$fold[i]
+    test <- fold_id == fold
+    train <- !test
+    train_data <- tuning_data[train, , drop = FALSE]
+    test_data <- tuning_data[test, c("vi", "study_id", mods), drop = FALSE]
+
+    fit <- metaforest::MetaForest(
+      yi ~ ., data = train_data, vi = "vi", study = "study_id",
+      whichweights = tuning_grid$whichweights[candidate],
+      mtry = tuning_grid$mtry[candidate],
+      min.node.size = tuning_grid$min.node.size[candidate],
+      num.trees = 2500
+    )
+    prediction <- predict(fit, data = test_data)$predictions
+    fold_sse[candidate, fold] <- sum(
+      (tuning_data$yi[test] - prediction)^2
+    )
+    fold_n[candidate, fold] <- sum(test)
+  }
+
+  tuning_grid$RMSE <- sqrt(rowSums(fold_sse) / rowSums(fold_n))
+  best_tuning <- tuning_grid[which.min(tuning_grid$RMSE), ]
+
+  set.seed(4)
+  final <- metaforest::MetaForest(
+    yi ~ ., data = tuning_data, vi = "vi", study = "study_id",
+    whichweights = best_tuning$whichweights,
+    mtry = best_tuning$mtry,
+    min.node.size = best_tuning$min.node.size,
+    num.trees = 2500
+  )
+  list(best = best_tuning, final_model = final)
+})
+final <- mf_tuning_results$final_model
 ```
-
-Based on the root mean squared error, the best combination of tuning parameters
-were fixed-effect weights, with three candidate variables per split, and a minimum of
-three cases per terminal node.
+```{r metaforest-tuning-summary, echo=FALSE, eval=show_results}
+mf_tuning_results$best
+```
 
 ### Interpreting the Results
 
-The object returned by train already contains the
-final model, estimated with the best combination of tuning parameters.
+The final model was fitted to all the data using the best combination of
+tuning parameters. Its out-of-bag $R^2$ summarizes the variance explained
+by the forest.
 
 ```{r eval = FALSE}
-# Extract final model
-final <- mf_cv$finalModel
 # Extract R^2_oob from the final model
 r2_oob <- final$forest$r.squared
+r2_oob
 ```
 
-This model has a positive
-estimate of explained variance in new data, $R^2_{oob} = .19$.
+```{r metaforest-oob-r2, echo=FALSE, eval=show_results}
+final$forest$r.squared
+```
 
 Now, we
 proceed to interpreting the moderator effects, by examining variable importance and partial dependence plots.
@@ -976,7 +1093,7 @@ Of course, the same could be said about conventional meta-analysis, if the assum
 
 **References:** @vanlissaAggregatingEvidenceConceptual2023, @vanlissaTeacherCornerEvaluating2020
 
-For a more elaborate tutorial on the Product Bayes Factor, see [this paper, in press at Research Synthesis Methods](https://osf.io/preprints/psyarxiv/nvqpw).
+For a more elaborate tutorial on the Product Bayes Factor, see [this paper, in press at Research Synthesis Methods](https://www.psyarxiv.org/nvqpw).
 
 
 

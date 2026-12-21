@@ -7,8 +7,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 <title>Penalized Meta-Analysis • pema</title>
 <script src="deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-<link href="deps/bootstrap-5.3.1/bootstrap.min.css" rel="stylesheet">
-<script src="deps/bootstrap-5.3.1/bootstrap.bundle.min.js"></script><link href="deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
+<link href="deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet">
+<script src="deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="deps/headroom-0.11.0/headroom.min.js"></script><script src="deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="deps/search-1.0.0/fuse.min.js"></script><script src="deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="pkgdown.js"></script><link href="extra.css" rel="stylesheet">
 <script src="extra.js"></script><meta property="og:title" content="Penalized Meta-Analysis">
@@ -23,7 +23,7 @@
 
     <a class="navbar-brand me-2" href="index.html">pema</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.4</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -36,7 +36,8 @@
 <li class="nav-item dropdown">
   <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
   <ul class="dropdown-menu" aria-labelledby="dropdown-articles">
-<li><a class="dropdown-item" href="articles/meta-analysis_tutorial.html">Tutorial: Machine Learning-Informed Meta-Analysis</a></li>
+<li><a class="dropdown-item" href="articles/meta-analysis_tutorial.html">Machine Learning-Informed Meta-Analysis</a></li>
+    <li><a class="dropdown-item" href="articles/selecting_moderators.html">Comparing Meta-Regression Methods</a></li>
     <li><a class="dropdown-item" href="articles/using-brma.html">Conducting a Bayesian Regularized Meta-analysis</a></li>
   </ul>
 </li>
@@ -55,10 +56,9 @@
 </nav><div class="container template-home">
 <div class="row">
   <main id="main" class="col-md-9"><div class="section level1">
-<div class="page-header"><h1 id="pema-penalized-meta-analysis-">pema: Penalized Meta-Analysis <!--a href='https://doi.org/10.31234/osf.io/6phs5'><img src='https://github.com/cjvanlissa/pema/raw/master/docs/pema_icon.png' align="right" height="139" /></a-->
-<a class="anchor" aria-label="anchor" href="#pema-penalized-meta-analysis-"></a>
+<div class="page-header"><h1 id="pema-penalized-meta-analysis-">pema: Penalized Meta-Analysis <img src="pema_hex.png" align="right" width="150"><a class="anchor" aria-label="anchor" href="#pema-penalized-meta-analysis-"></a>
 </h1></div>
-<p><a href="https://CRAN.R-project.org/package=pema" class="external-link"><img src="https://www.r-pkg.org/badges/version/pema" alt="CRAN status"></a> <a href="https://cran.r-project.org/package=pema" class="external-link"><img src="https://cranlogs.r-pkg.org/badges/grand-total/pema?color=blue" alt="CRAN RStudio mirror downloads"></a> <a href="https://lifecycle.r-lib.org/articles/stages.html#stable" class="external-link"><img src="https://img.shields.io/badge/lifecycle-stable-brightgreen.svg" alt="Lifecycle: stable"></a> <a href="https://github.com/cjvanlissa/pema/actions" class="external-link"><img src="https://github.com/cjvanlissa/pema/workflows/R-CMD-check/badge.svg" alt="R-CMD-check"></a> <!-- [![R-CMD-check](https://github.com/cjvanlissa/pema/workflows/R-CMD-check/badge.svg)](https://github.com/cjvanlissa/pema/actions) --> <!-- [![codecov](https://codecov.io/gh/cjvanlissa/pema/branch/master/graph/badge.svg?token=7S9XKDRT4M)](https://codecov.io/gh/cjvanlissa/pema) --> <a href="https://www.contributor-covenant.org/version/2/0/code_of_conduct.html" class="external-link"><img src="https://img.shields.io/badge/Contributor%20Covenant-v2.0%20adopted-ff69b4.svg" alt="Contributor Covenant"></a> <!-- [![CII Best Practices](https://bestpractices.coreinfrastructure.org/projects/3969/badge)](https://bestpractices.coreinfrastructure.org/projects/3969) --></p>
+<p><a href="https://CRAN.R-project.org/package=pema" class="external-link"><img src="https://www.r-pkg.org/badges/version/pema" alt="CRAN status"></a> <a href="https://cran.r-project.org/package=pema" class="external-link"><img src="https://cranlogs.r-pkg.org/badges/grand-total/pema?color=blue" alt="CRAN RStudio mirror downloads"></a> <a href="https://lifecycle.r-lib.org/articles/stages.html#stable" class="external-link"><img src="https://img.shields.io/badge/lifecycle-stable-brightgreen.svg" alt="Lifecycle: stable"></a> <a href="https://github.com/cjvanlissa/pema/actions" class="external-link"><img src="https://github.com/cjvanlissa/pema/actions/workflows/check-standard.yaml/badge.svg" alt="R-CMD-check"></a> <!-- [![R-CMD-check](https://github.com/cjvanlissa/pema/actions/workflows/check-standard.yaml/badge.svg)](https://github.com/cjvanlissa/pema/actions) --> <!-- [![codecov](https://codecov.io/gh/cjvanlissa/pema/branch/master/graph/badge.svg?token=7S9XKDRT4M)](https://codecov.io/gh/cjvanlissa/pema) --> <a href="https://www.contributor-covenant.org/version/2/0/code_of_conduct.html" class="external-link"><img src="https://img.shields.io/badge/Contributor%20Covenant-v2.0%20adopted-ff69b4.svg" alt="Contributor Covenant"></a> <!-- [![CII Best Practices](https://bestpractices.coreinfrastructure.org/projects/3969/badge)](https://bestpractices.coreinfrastructure.org/projects/3969) --></p>
 <p>Conduct <em>pe</em>nalized <em>m</em>eta-<em>a</em>nalysis (<em>“pema”</em>) In meta-analysis, there are often between-study differences. These can be coded as moderator variables, and controlled for using meta-regression. However, if the number of moderators is large relative to the number of studies, such an analysis may be overfitted. Penalized meta-regression is useful in these cases, because it shrinks the regression slopes of irrelevant moderators towards zero.</p>
 <div class="section level2">
 <h2 id="where-do-i-start">Where do I start?<a class="anchor" aria-label="anchor" href="#where-do-i-start"></a>
@@ -101,7 +101,7 @@
 <li>
 <a href="https://github.com/cjvanlissa/pema/pulls" class="external-link">Make a pull request</a> to contribute your code or prose</li>
 </ul>
-<p>By participating in this project, you agree to abide by the <a href="https://www.contributor-covenant.org/" class="external-link">Contributor Code of Conduct v2.0</a>. Contributions to the package must adhere to the <a href="https://style.tidyverse.org/" class="external-link">tidyverse style guide</a>. When contributing code, please add tests for that contribution to the <code>tests/testthat</code> folder, and ensure that these tests pass in the <a href="https://github.com/cjvanlissa/pema/actions/workflows/R-CMD-check" class="external-link">GitHub Actions panel</a>.</p>
+<p>By participating in this project, you agree to abide by the <a href="https://www.contributor-covenant.org/" class="external-link">Contributor Code of Conduct v2.0</a>. Contributions to the package must adhere to the <a href="https://style.tidyverse.org/" class="external-link">tidyverse style guide</a>. When contributing code, please add tests for that contribution to the <code>tests/testthat</code> folder, and ensure that these tests pass in the <a href="https://github.com/cjvanlissa/pema/actions/workflows/check-standard.yaml" class="external-link">GitHub Actions panel</a>.</p>
 </div>
 </div>
   </main><aside class="col-md-3"><div class="links">
@@ -130,8 +130,8 @@
 <div class="developers">
 <h2 data-toc-skip>Developers</h2>
 <ul class="list-unstyled">
-<li>Caspar J van Lissa <br><small class="roles"> Author, maintainer </small> <a href="https://orcid.org/0000-0002-0808-5024" target="orcid.widget" aria-label="ORCID" class="external-link"><span class="fab fa-orcid orcid" aria-hidden="true"></span></a> </li>
-<li>Sara J van Erp <br><small class="roles"> Author </small>  </li>
+<li>Caspar J van Lissa <br><small class="roles"> Author, maintainer </small> <a href="https://orcid.org/0000-0002-0808-5024" target="orcid.widget" aria-label="ORCID" class="external-link"><span class="fab fa-orcid orcid" aria-hidden="true"></span></a>  </li>
+<li>Sara J van Erp <br><small class="roles"> Author </small>   </li>
 </ul>
 </div>
 
@@ -146,7 +146,7 @@
 </div>
 
 <div class="pkgdown-footer-right">
-  <p>Site built with <a href="https://pkgdown.r-lib.org/" class="external-link">pkgdown</a> 2.1.1.</p>
+  <p>Site built with <a href="https://pkgdown.r-lib.org/" class="external-link">pkgdown</a> 2.2.1.</p>
 </div>
 
     </footer>

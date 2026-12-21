@@ -1,5 +1,5 @@
 
-# pema: Penalized Meta-Analysis <!--a href='https://doi.org/10.31234/osf.io/6phs5'><img src='https://github.com/cjvanlissa/pema/raw/master/docs/pema_icon.png' align="right" height="139" /></a-->
+# pema: Penalized Meta-Analysis <img src="pema_hex.png" align="right" width="150" />
 
 [![CRAN
 status](https://www.r-pkg.org/badges/version/pema)](https://CRAN.R-project.org/package=pema)
@@ -7,8 +7,8 @@ status](https://www.r-pkg.org/badges/version/pema)](https://CRAN.R-project.org/p
 downloads](https://cranlogs.r-pkg.org/badges/grand-total/pema?color=blue)](https://cran.r-project.org/package=pema)
 [![Lifecycle:
 stable](https://img.shields.io/badge/lifecycle-stable-brightgreen.svg)](https://lifecycle.r-lib.org/articles/stages.html#stable)
-[![R-CMD-check](https://github.com/cjvanlissa/pema/workflows/R-CMD-check/badge.svg)](https://github.com/cjvanlissa/pema/actions)
-<!-- [![R-CMD-check](https://github.com/cjvanlissa/pema/workflows/R-CMD-check/badge.svg)](https://github.com/cjvanlissa/pema/actions) -->
+[![R-CMD-check](https://github.com/cjvanlissa/pema/actions/workflows/check-standard.yaml/badge.svg)](https://github.com/cjvanlissa/pema/actions)
+<!-- [![R-CMD-check](https://github.com/cjvanlissa/pema/actions/workflows/check-standard.yaml/badge.svg)](https://github.com/cjvanlissa/pema/actions) -->
 <!-- [![codecov](https://codecov.io/gh/cjvanlissa/pema/branch/master/graph/badge.svg?token=7S9XKDRT4M)](https://codecov.io/gh/cjvanlissa/pema) -->
 [![Contributor
 Covenant](https://img.shields.io/badge/Contributor%20Covenant-v2.0%20adopted-ff69b4.svg)](https://www.contributor-covenant.org/version/2/0/code_of_conduct.html)
@@ -79,4 +79,4 @@ Contributions to the package must adhere to the [tidyverse style
 guide](https://style.tidyverse.org/). When contributing code, please add
 tests for that contribution to the `tests/testthat` folder, and ensure
 that these tests pass in the [GitHub Actions
-panel](https://github.com/cjvanlissa/pema/actions/workflows/R-CMD-check).
+panel](https://github.com/cjvanlissa/pema/actions/workflows/check-standard.yaml).

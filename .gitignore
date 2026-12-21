@@ -12,12 +12,15 @@
 *.dll
 !curry.rda
 !bonapersona.rda
+!data/castells_2022.rda
 inst/doc
 *.aux
 *.out
 *.ttt
 paper/nul
 *.cpp
+!src/lrma_path.cpp
+!src/lambda_range.cpp
 *.dll
 *.o
 *.h
@@ -48,3 +51,9 @@ table_tau2.csv
 !paper/table_beta_var.RData
 output.RData
 docs
+!docs/
+docs/*
+!docs/pema_hex.png
+# Exclude cached vignette results
+vignettes/cache_*/
+vignettes/cache_*/**

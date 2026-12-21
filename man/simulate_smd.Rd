@@ -35,7 +35,7 @@ the model statement. Defaults to \code{.5}.}
 realistic values encountered in psychological research, see Van Erp,
 Verhagen, Grasman, & Wagenmakers, 2017. Defaults to \code{0.04}.}
 
-\item{alpha}{Vector of slant parameters, passed to \link[sn:dsn]{sn::rsn}.}
+\item{alpha}{Vector of slant parameters, passed to \link[sn:rsn]{sn::rsn}.}
 
 \item{moderators}{Atomic integer. The number of moderators to simulate for
 each study. Make sure that the number of moderators to be simulated is at
