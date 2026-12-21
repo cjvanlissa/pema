@@ -15,12 +15,21 @@ knitr::opts_chunk$set(
   comment = "#>"
 )
 options(digits=2)
-run_everything = FALSE
+run_everything <- isTRUE(as.logical(toupper(
+  Sys.getenv("PEMA_RUN_EVERYTHING", "false")
+)))
+show_results <- isTRUE(as.logical(toupper(
+  Sys.getenv("PEMA_SHOW_RESULTS", "false")
+)))
 ```
 
 ## Packages
 
-First, load in the necessary packages. In addition, if you are running the model locally on a multi-core machine, you can set `options(mc.cores = 4)`. This ensures the different MCMC chains will be run in parallel, making estimation faster.
+First, load in the necessary packages. In addition, if you are running the model locally on a multi-core machine, you can set `options(mc.cores = 4)` (make sure your system actually has 4 cores by running `parallel::detectCores()`).
+This ensures the different MCMC chains will be run in parallel.
+However, note that each chain will run the specified number of iterations.
+So this does not speed up the code, but it helps diagnose potential divergent solutions (when the different chains come to different solutions).
+
 
 ```{r, eval = FALSE, echo = TRUE}
 library(pema)
@@ -38,24 +47,26 @@ data("bonapersona")
 
 ## Data
 
-In this application, we will work with the bonapersona data (Bonapersona et al., 2019). The data and codebook can be found [here](https://zenodo.org/record/2540657#.XEGPP2ko9aR). First, we read in the data and make sure all relevant variables are of the correct type. 
+This tutorial uses the `bonapersona` data included with `pema` (Bonapersona et al., 2019). The original data and codebook can be found [here](https://zenodo.org/record/2540657#.XEGPP2ko9aR).
+First, we load the data and make sure all relevant variables are of the correct type. 
 
-```{r, eval = run_everything, echo = FALSE}
-descs <- tidySEM::descriptives(bonapersona)[, c("name", "type", "n", "unique", "mean", "sd", "v")]
-saveRDS(descs, "descs.RData")
+```{r descriptives-results, eval = run_everything || show_results, echo = FALSE}
+descs <- pema:::run_cached({
+  tidySEM::descriptives(bonapersona)[,
+    c("name", "type", "n", "unique", "mean", "sd", "v")]
+})
 ```
 ```{r data, eval = FALSE}
-descriptives(bonapersona)[, c("name", "type", "n", "unique", "mean", "sd", "v")]
+tidySEM::descriptives(bonapersona)[, c("name", "type", "n", "unique", "mean", "sd", "v")]
 ```
-```{r, echo = FALSE, eval = TRUE}
-descs <- readRDS("descs.RData")
+```{r, echo = FALSE, eval = show_results}
 descs
 ```
 
 
 ## Impute missings
 
-```{r}
+```{r, eval = TRUE}
 bonapersona$ageWeek[is.na(bonapersona$ageWeek)] <- median(bonapersona$ageWeek, na.rm = TRUE)
 ```
 
@@ -63,7 +74,7 @@ bonapersona$ageWeek[is.na(bonapersona$ageWeek)] <- median(bonapersona$ageWeek, n
 
 For this application, we use a smaller selection of moderators than in Bonapersona et al. (2019).
 
-```{r}
+```{r, eval = TRUE}
 datsel <- bonapersona[ , c("yi", "vi", "author", "mTimeLength", "year", "model", "ageWeek", "strainGrouped", "bias", "species", "domain", "sex")]
 ```
 
@@ -71,7 +82,7 @@ datsel <- bonapersona[ , c("yi", "vi", "author", "mTimeLength", "year", "model",
 
 First, for simplicity, we run a two-level model ignoring the fact that certain effect sizes come from the same study.
 
-```{r}
+```{r, eval = TRUE}
 dat2l <- datsel
 dat2l[["author"]] <- NULL
 ```
@@ -90,25 +101,24 @@ fit_lasso <- brma(yi ~ .,
                   prior = c(df = 1, scale = 1),
                   mute_stan = FALSE)
 ```
-```{r, echo = FALSE, eval = TRUE}
-if(run_everything){
-  bonapersona$ageWeek[is.na(bonapersona$ageWeek)] <- median(bonapersona$ageWeek, na.rm = TRUE)
-  datsel <- bonapersona[ , c("yi", "vi", "author", "mTimeLength", "year", "model", "ageWeek", "strainGrouped", "bias", "species", "domain", "sex")]
-  dat2l <- datsel
-  dat2l[["author"]] <- NULL
-  fit_lasso <- brma(yi ~ .,
-                    data = dat2l,
-                    vi = "vi",
-                    method = "lasso",
-                    prior = c(df = 1, scale = 1),
-                    mute_stan = FALSE)
-  saveRDS(fit_lasso, "fitlasso.RData")
-  sum <- summary(fit_lasso)
-  saveRDS(sum$coefficients[, c("mean", "sd", "2.5%", "97.5%", "n_eff", "Rhat")], "sum.RData")
-  saveRDS(I2(fit_lasso), "i2.RData")
-}
-sums <- readRDS("sum.RData")
-i2s <- readRDS("i2.RData")
+```{r lasso-results, echo = FALSE, eval = run_everything || show_results}
+lasso_results <- pema:::run_cached({
+  fit_lasso <- brma(
+    yi ~ ., data = dat2l, vi = "vi", method = "lasso",
+    prior = c(df = 1, scale = 1), mute_stan = FALSE
+  )
+  sum_lasso <- summary(fit_lasso)
+  list(
+    fit = fit_lasso,
+    summary = sum_lasso$coefficients[
+      , c("mean", "sd", "2.5%", "97.5%", "n_eff", "Rhat")
+    ],
+    i2 = I2(fit_lasso)
+  )
+})
+fit_lasso <- lasso_results$fit
+sums <- lasso_results$summary
+i2s <- lasso_results$i2
 ```
 
 #### Assessing convergence and interpreting the results
@@ -119,7 +129,7 @@ We can request the results using the `summary` function. Before we interpret the
 sum <- summary(fit_lasso)
 sum$coefficients[, c("mean", "sd", "2.5%", "97.5%", "n_eff", "Rhat")]
 ```
-```{r, eval = TRUE, echo = FALSE}
+```{r, eval = show_results, echo = FALSE}
 sums
 ```
 
@@ -133,7 +143,7 @@ The helper function `I2()` computes the posterior distribution of $I^2$ based on
 ```{r}
 I2(fit_lasso)
 ```
-```{r, echo = FALSE, eval = TRUE}
+```{r, echo = FALSE, eval = show_results}
 i2s
 ```
 
@@ -170,8 +180,8 @@ fit_hs3 <- brma(yi ~ .,
 
 ```
 
-```{r, echo = FALSE, eval = TRUE}
-if(run_everything){
+```{r horseshoe-results, echo = FALSE, eval = run_everything || show_results}
+horseshoe_results <- pema:::run_cached({
   # use the default settings
   fit_hs1 <- brma(yi ~ .,
                   data = dat2l,
@@ -195,14 +205,11 @@ if(run_everything){
                   method = "hs",
                   prior = c(df = 1, df_global = 1, df_slab = 4, scale_global = 1, scale_slab = 5, relevant_pars = NULL),
                   mute_stan = FALSE)
-  saveRDS(fit_hs1, "fit_hs1.RData")
-  saveRDS(fit_hs2, "fit_hs2.RData")
-  saveRDS(fit_hs3, "fit_hs3.RData")
-  fit_hs1 <- readRDS("fit_hs1.RData")
-fit_hs2 <- readRDS("fit_hs2.RData")
-fit_hs3 <- readRDS("fit_hs3.RData")
-}
-
+  list(fit_hs1 = fit_hs1, fit_hs2 = fit_hs2, fit_hs3 = fit_hs3)
+})
+fit_hs1 <- horseshoe_results$fit_hs1
+fit_hs2 <- horseshoe_results$fit_hs2
+fit_hs3 <- horseshoe_results$fit_hs3
 ```
 
 
@@ -232,7 +239,7 @@ ggplot(df, aes(x=mean, y=par, group = Prior)) +
   geom_vline(xintercept = 0) +
   theme_bw() + xlab("Posterior mean") + ylab("")
 ```
-```{r, eval = TRUE, echo = FALSE, out.width='80%'}
+```{r, eval = show_results, echo = FALSE, out.width='80%'}
 # make_plotdat <- function(fit, prior){
 #   plotdat <- data.frame(fit$coefficients)
 #   plotdat$par <- rownames(plotdat)
@@ -273,19 +280,14 @@ fit_3l <- brma(yi ~ .,
                prior = c(df = 1, scale = 1),
                mute_stan = FALSE)
 ```
-```{r, eval = TRUE, echo = F}
-if(run_everything){
-  fit_3l <- brma(yi ~ .,
-                 data = datsel,
-                 vi = "vi",
-                 study = "author",
-                 method = "lasso",
-                 prior = c(df = 1, scale = 1),
-                 mute_stan = FALSE)
-  saveRDS(fit_3l, "fit_3l.RData")
-  fit_3l <- readRDS("fit_3l.RData")
-}
-
+```{r three-level-results, eval = run_everything || show_results, echo = FALSE}
+fit_3l <- pema:::run_cached({
+  brma(
+    yi ~ ., data = datsel, vi = "vi", study = "author",
+    method = "lasso", standardize = FALSE,
+    prior = c(df = 1, scale = 1), mute_stan = FALSE
+  )
+})
 ```
 
 
@@ -301,9 +303,8 @@ For variables that are to be standardized, use their original `center` and `scal
 
 In the example below, we standardize a continuous predictor, but we do not standardize the dummies:
 
-```{r echo = FALSE, eval = TRUE}
-
-if(run_everything){
+```{r standardized-results, echo = FALSE, eval = run_everything || show_results}
+standardized_results <- pema:::run_cached({
   moderators <- model.matrix(yi~ageWeek + strainGrouped, data = datsel)[, -1]
   scale_age <- scale(moderators[,1])
   stdz <- list(center = c(attr(scale_age, "scaled:center"), rep(0, length(levels(datsel$strainGrouped))-1)),
@@ -317,11 +318,10 @@ if(run_everything){
                   prior = c(df = 1, scale = 1),
                   standardize = stdz,
                   mute_stan = FALSE)
-  saveRDS(fit_std, "fit_std.RData")
-  fit_std <- readRDS("fit_std.RData")
-}
-
-
+  list(fit = fit_std, stdz = stdz)
+})
+fit_std <- standardized_results$fit
+stdz <- standardized_results$stdz
 ```
 
 ```{r echo = TRUE, eval = FALSE}

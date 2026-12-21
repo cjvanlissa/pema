@@ -9,6 +9,9 @@
 #' @import methods
 #' @import Rcpp
 #' @importFrom rstan sampling
+#' @importFrom graphics abline arrows
+#' @importFrom stats complete.cases model.frame model.response na.pass predict setNames terms var
+#' @importFrom utils modifyList
 #'
 #' @references
 #' Van Lissa, C. J., van Erp, S., & Clapper, E. B. (2023).

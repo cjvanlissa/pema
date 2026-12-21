@@ -1,3 +1,11 @@
+# pema 0.2.0
+
+* Add LASSO-regularized meta-analysis functions, lrma(), cv.lrma(),
+  lambda_range(), and S3 methods for print(), plot(), predict(), etc.
+* Add a vignette comparing different moderator selection methods
+* Update all vignettes
+* brma() now gracefully handles constant columns
+
 # pema 0.1.5
 
 * Address Prof. Dr. Brian Ripley's comments / fix CRAN errors caused by

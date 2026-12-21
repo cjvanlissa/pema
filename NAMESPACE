@@ -53,6 +53,10 @@ importFrom(cli,
   cli_process_start
 )
 importFrom(ggplot2,ggplot)
+importFrom(graphics,
+  abline,
+  arrows
+)
 importFrom(rstan,
   sampling,
   sflist2stanfit
@@ -60,18 +64,27 @@ importFrom(rstan,
 importFrom(rstantools,bayes_R2)
 importFrom(sn,rsn)
 importFrom(stats,
+  complete.cases,
   density,
+  model.frame,
   model.matrix,
+  model.response,
   na.omit,
+  na.pass,
+  predict,
   quantile,
   rbinom,
   rnorm,
   rt,
-  sd
+  sd,
+  setNames,
+  terms,
+  var
 )
 importFrom(utils,
   getFromNamespace,
   installed.packages,
+  modifyList,
   packageDescription,
   packageVersion
 )

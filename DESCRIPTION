@@ -45,9 +45,11 @@ Suggests:
     rmarkdown,
     knitr,
     mice,
+    tidySEM,
     testthat (>= 3.0.0),
     webexercises,
     bain,
+    glmnet,
     metaforest,
     metafor
 SystemRequirements: GNU make

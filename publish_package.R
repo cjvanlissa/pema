@@ -1,7 +1,6 @@
 # publish_package.R ---------------------------------------------------------
-# Release checklist for pema (RStan package).
-# Run sections interactively, in order, from the package root in a fresh R
-# session. Do NOT source this entire file: several steps require manual review.
+# Run interactively, in order, from the package root in a fresh R session.
+# Do NOT source this entire file: several steps require manual review.
 
 # 1. Prepare the release ----------------------------------------------------
 
@@ -50,18 +49,6 @@ print(sapply(c("rstan", "rstantools", "StanHeaders", "Rcpp", "RcppEigen",
 #   )
 # }
 
-# 4. Windows assembler fix --------------------------------------------------
-# pema previously failed compiling stanExports_horseshoe_MA.o with:
-#   too many sections (61002); file too big
-# For GNU Rtools on Windows, ensure src/Makevars.win contains:
-#   PKG_CXXFLAGS += -Wa,-mbig-obj
-# Preserve existing flags; place this after any assignment to PKG_CXXFLAGS.
-# If Makevars.win is generated, apply the change to its maintained template
-# or generator so that configure/rstan_config does not erase the fix.
-# Do not add this Windows-specific flag to the Unix Makevars.
-# For local troubleshooting only, usethis::edit_r_makevars() opens personal
-# compiler settings. Avoid relying on personal flags for CRAN portability.
-# If needed, use -O1 or -O2 and -g0 locally; do not force these in package flags.
 
 # 5. Generate documentation ------------------------------------------------
 # Avoid C++ compilation.
@@ -74,10 +61,10 @@ roxygen2::roxygenise(load_code = roxygen2::load_source)
 # Save work and close/restart any R sessions holding the package DLL.
 # Open Windows PowerShell, navigate to the package root, and run:
 #
-#   cd "C:\path\to\pema"
-#   $env:MAKEFLAGS = "-j1"
-#   & "C:\Program Files\R\R-4.6.2\bin\R.exe" CMD INSTALL --preclean . 2>&1 | Tee-Object -FilePath "$env:TEMP\pema-compile.log"
-#   $LASTEXITCODE
+# cd "C:\path\to\pema"
+# $env:MAKEFLAGS = "-j1"
+# & "C:\Program Files\R\R-4.6.2\bin\R.exe" CMD INSTALL --preclean . 2>&1 | Tee-Object -FilePath "$env:TEMP\pema-compile.log"
+# $LASTEXITCODE
 #
 # Replace the R executable path with the installed version. To find it in R:
 # file.path(R.home("bin"), "R.exe")
@@ -96,15 +83,40 @@ roxygen2::roxygenise(load_code = roxygen2::load_source)
 # recompiling the source. Reinstall first if executable source changed.
 # library(pema)
 # testthat::test_local(".", load_package = "installed", stop_on_failure = TRUE)
+# devtools::run_examples(run_dontrun = TRUE, run_donttest = TRUE)
 # Alternatively, devtools::test() tests the development package but may build.
 
-# devtools::build_vignettes()
 # Optional spelling check (install spelling first):
 # spelling::spell_check_package()
 
+# Build vignettes
+# devtools::build_vignettes()
+Sys.setenv(
+  PEMA_RUN_EVERYTHING = "true",
+  PEMA_SHOW_RESULTS = "true"
+)
+f <- list.files("vignettes", pattern = ".Rmd$", full.names = TRUE)
+for(thisf in f[1:length(f)]){
+  rmarkdown::render(thisf)
+}
+Sys.setenv(
+  PEMA_RUN_EVERYTHING = "false",
+  PEMA_SHOW_RESULTS = "true"
+)
+
+pkgdown::build_site()
+
+Sys.setenv(
+  PEMA_RUN_EVERYTHING = "false",
+  PEMA_SHOW_RESULTS = "false"
+)
+devtools::build_vignettes()
 # 9. Build the actual source tarball ----------------------------------------
 # Run from a fresh session; this can invoke compilation for vignettes.
 # Keep artifacts outside the source tree. Review .Rbuildignore first.
+# For the CRAN tarball, keep vignette caches out and render without cached
+# results. The caches remain available in the checkout for the pkgdown site.
+# Sys.setenv(PEMA_RUN_EVERYTHING = "false", PEMA_SHOW_RESULTS = "false")
 # tarball <- devtools::build(path = dirname(normalizePath(".")))
 # print(tarball)
 # print(utils::untar(tarball, list = TRUE))
@@ -128,6 +140,7 @@ roxygen2::roxygenise(load_code = roxygen2::load_source)
 # Verify installed size, compilation time, example/test timing, and portability.
 # Test without personal Makevars overrides before release, ideally in clean CI.
 
+
 # 11. Check other platforms and R versions ---------------------------------
 # Run Windows, macOS and Linux checks, ideally on R-release and R-devel;
 # include R-oldrel where supported. Use clean CI or external check services.
@@ -140,6 +153,8 @@ roxygen2::roxygenise(load_code = roxygen2::load_source)
 # For reverse dependencies, if any, use revdepcheck in a suitable environment:
 # revdepcheck::revdep_check()
 # Review new failures relative to the previous CRAN release.
+
+worcs::git_update("run everything in vignettes and update site")
 
 # 12. Submit to CRAN --------------------------------------------------------
 # Read https://cran.r-project.org/web/packages/policies.html
